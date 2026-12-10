@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from .books import BOOKS_DIR, book_by_key, books
+from .cli_args import apply_build_dir, build_dir_option, parse_pages
 from .compiler.presets import DOMAIN_PROFILES
 from .edition import Book, Edition, VisualLimits
 from .edition_audit import (
@@ -30,7 +31,6 @@ from .parity.visual import (
     write_visual_report,
 )
 from .parity.words import page_ink
-from .paths import BUILD_ENV, set_build_root
 from .review import (
     default_running_heads,
     lowest_pages,
@@ -50,25 +50,7 @@ examples:
   polytypst profile bourbaki --edition facsimile --step build
 
 The source scan is ${SOURCES_ENV}/<spec.source_pdf>, or --source PATH.
-docs/scanned-books.md explains the procedure and the report.
 """
-
-
-def parse_pages(text: str) -> set[int]:
-    """'31-34,40' -> {31, 32, 33, 34, 40}."""
-    pages: set[int] = set()
-    for part in text.split(","):
-        first, _, last = part.strip().partition("-")
-        try:
-            start, stop = int(first), int(last or first)
-        except ValueError:
-            raise argparse.ArgumentTypeError(
-                f"pages must look like 3,7-9, got {text!r}"
-            ) from None
-        if start < 1 or stop < start:
-            raise argparse.ArgumentTypeError(f"pages count from 1 and a range runs low to high, got {part.strip()!r}")
-        pages.update(range(start, stop + 1))
-    return pages
 
 
 def _pick(parser: argparse.ArgumentParser, key: str, edition: str | None) -> tuple[Book, str, Edition]:
@@ -310,9 +292,15 @@ def _audit(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             print(f"  fell: {line}; run with --update to lower the baseline")
         if args.hits is not None:
             for rule in args.hits or [line.split()[0] for line in rose]:
-                found = [hit.line for hit in audit.hits.get(rule, [])]
-                for line in found or [f"no hits for {rule}; `polytypst rules` lists every rule"]:
-                    print(f"  hit: {rule} {line}")
+                matched = [
+                    (name, hit.line)
+                    for name in (rule, f"TYPST_{rule}", f"LATEX_{rule}")
+                    for hit in audit.hits.get(name, [])
+                ]
+                if not matched:
+                    print(f"  hit: {rule} no hits for {rule}; `polytypst rules` lists every rule")
+                for name, line in matched:
+                    print(f"  hit: {name} {line}")
         ok = ok and not rose
     if args.update:
         args.baseline.parent.mkdir(parents=True, exist_ok=True)
@@ -354,23 +342,6 @@ def _profile(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         profile = replace(profile, typst=time_typst(typ))
     print(json.dumps(as_json(profile), indent=2, ensure_ascii=False) if args.json else render(profile))
     return profile.exit_code
-
-
-def build_dir_option() -> argparse.ArgumentParser:
-    """A parent parser with `--build-dir`, which sets $POLYTYPST_BUILD for the rest of the run."""
-    option = argparse.ArgumentParser(add_help=False)
-    option.add_argument(
-        "--build-dir", type=Path, metavar="DIR",
-        help=f"write and read each book's .md, .typ and .tex in DIR/<book>/ (default: ${BUILD_ENV}, "
-        "else build/ beside the PDF); the PDF stays in the book's output folder",
-    )
-    return option
-
-
-def apply_build_dir(option: argparse.ArgumentParser, argv: list[str]) -> None:
-    found, _ = option.parse_known_args(argv)
-    if found.build_dir:
-        set_build_root(found.build_dir)
 
 
 def main(command: str, argv: list[str]) -> int:

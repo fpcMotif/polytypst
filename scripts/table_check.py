@@ -65,22 +65,27 @@ def table_pages(doc: pymupdf.Document) -> list[int]:
     return pages
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("measure").add_argument("pdfs", nargs="+", type=Path)
+    measure = commands.add_parser("measure")
+    measure.add_argument("--check", action="store_true", help="exit 1 if any PDF has touching number pairs")
+    measure.add_argument("pdfs", nargs="+", type=Path)
     sample = commands.add_parser("sample")
     sample.add_argument("out", type=Path)
     sample.add_argument("--per-book", type=int, default=17)
     sample.add_argument("pdfs", nargs="+", type=Path)
     args = parser.parse_args()
 
+    failed = False
     for n, path in enumerate(args.pdfs, 1):
         doc = pymupdf.open(path)
         if args.command == "measure":
             touching = [(p.number + 1, k) for p in doc if (k := touching_pairs(p))]
             stacked = [p.number + 1 for p in doc if stacked_characters(p)]
             print(f"{path}: touching pages {len(touching)} {touching} | stacked pages {len(stacked)} {stacked}")
+            if args.check and touching:
+                failed = True
             continue
         args.out.mkdir(parents=True, exist_ok=True)
         pages = table_pages(doc)
@@ -89,7 +94,8 @@ def main() -> None:
         for p in chosen:
             doc[p].get_pixmap(dpi=110).save(args.out / f"b{n}p{p + 1}.png")
         print(f"b{n} {path}: {len(pages)} table pages; rendered {[p + 1 for p in chosen]}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

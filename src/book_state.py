@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from .paths import REPO
+
 BOOKS_ENV = "POLYTYPST_BOOKS"
 _TRANSCRIPTS = "markdown_pages"
 
@@ -15,7 +17,12 @@ def _pin() -> Path:
         raise BookStateError(
             f"set {BOOKS_ENV} (environment or mise.local.toml) to the folder that holds each book's state"
         )
-    return Path(root).expanduser()
+    pin = Path(root).expanduser()
+    if pin.resolve().is_relative_to(REPO):
+        raise BookStateError(
+            f"{BOOKS_ENV}={pin} must live outside the repository ({REPO})"
+        )
+    return pin
 
 
 def book_state(out_dir: Path) -> Path:

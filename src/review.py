@@ -166,12 +166,15 @@ def latex_log_measures(log: str) -> Measures:
     ]
     return {
         "overfull_hbox": len(widths),
+        "overfull_hbox_over_10pt": sum(w > 10.0 for w in widths),
         "overfull_hbox_over_50pt": sum(w > OVERFULL_LIMIT_PT for w in widths),
         "max_overfull_pt": max(widths, default=0.0),
         "missing_glyphs": len(re.findall(r"Missing character: There is no", log)),
         "undefined_references": len(
             re.findall(r"(?:Reference|Citation) `[^']+' on page \d+ undefined", log)
         ),
+        "undefined_control_sequences": len(re.findall(r"Undefined control sequence", log)),
+        "missing_math_shift": len(re.findall(r"Missing \$ inserted", log)),
         "font_shape_undefined": len(re.findall(r"Font shape `[^']+' undefined", log)),
         "rerun_needed": int("Rerun" in log),
     }
@@ -349,13 +352,48 @@ def lowest_pages(pages_csv: Path, pdf_name: str, n: int = 10) -> str:
 
 
 STATUSES = ("open", "fixed", "wontfix")
+FORMATS = ("typst", "latex", "both", "vintage", "transcript")
+
+MEASURE_TARGETS: dict[str, tuple[str, float]] = {
+    "coverage_median": (">=", 0.90),
+    "pages_coverage_below_half": ("==", 0.0),
+    "pages_text_past_edge": ("==", 0.0),
+    "overfull_hbox_over_50pt": ("==", 0.0),
+    "missing_glyphs": ("==", 0.0),
+    "undefined_references": ("==", 0.0),
+    "undefined_control_sequences": ("==", 0.0),
+    "missing_math_shift": ("==", 0.0),
+    "rerun_needed": ("==", 0.0),
+    "headings_with_typed_numbers": ("==", 0.0),
+    "chained_footnotes": ("==", 0.0),
+    "footnotes_in_headings": ("==", 0.0),
+    "running_head_leaks": ("==", 0.0),
+    "tables_missing": ("==", 0.0),
+    "unnumbered_display_math": ("==", 0.0),
+}
+
+
+def measure_checks(measures: dict[str, Measures]) -> list[str]:
+    """Each measured metric that misses MEASURE_TARGETS, formatted as `artifact metric: actual (want op target)`."""
+    misses: list[str] = []
+    for artifact, metrics in sorted(measures.items()):
+        for metric, value in sorted(metrics.items()):
+            if metric not in MEASURE_TARGETS:
+                continue
+            op, target = MEASURE_TARGETS[metric]
+            ok = value >= target if op == ">=" else value == target
+            if not ok:
+                misses.append(f"{artifact} {metric}: {value} (want {op} {target})")
+    return misses
 
 
 def finding_problems(row: dict) -> list[str]:
-    """What keeps one parsed JSONL row from being a Finding: missing fields, an unknown severity or status."""
+    """What keeps one parsed JSONL row from being a Finding: missing fields, an unknown severity, format or status."""
     problems = [f"missing field {f.name!r}" for f in fields(Finding) if f.name not in row]
     if row.get("severity") not in SEVERITIES:
         problems.append(f"severity {row.get('severity')!r} is not one of {', '.join(SEVERITIES)}")
+    if "format" in row and row.get("format") not in FORMATS:
+        problems.append(f"format {row.get('format')!r} is not one of {', '.join(FORMATS)}")
     if row.get("status", "open") not in STATUSES:
         problems.append(f"status {row['status']!r} is not one of {', '.join(STATUSES)}")
     return problems

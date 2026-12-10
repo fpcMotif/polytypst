@@ -526,12 +526,11 @@ def _untypesettable(c: str) -> bool:
 
 
 def _compile_latex(tex: Path) -> str:
-    """Compile `tex` with XeLaTeX and return the log, failing on an error or a missing glyph.
-    XeLaTeX, not LuaLaTeX: the book loads xypic, whose PDF driver rejects LuaTeX."""
-    if not shutil.which("xelatex"):
-        pytest.skip("XeLaTeX is not installed")
+    """Compile `tex` with Tectonic (XeTeX engine) and return the log, failing on an error or a missing glyph."""
+    if not shutil.which("tectonic"):
+        pytest.skip("tectonic is not installed")
     res = subprocess.run(
-        ["xelatex", "-interaction=nonstopmode", "-halt-on-error", tex.name],
+        ["tectonic", "-X", "compile", "--keep-logs", tex.name],
         cwd=tex.parent,
         capture_output=True,
         text=True,

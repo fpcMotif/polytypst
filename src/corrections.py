@@ -155,6 +155,78 @@ def causes(layer: str, root: Path = QUALITY) -> tuple[Cause, ...]:
     )
 
 
+def validate_quality_store(root: Path = QUALITY) -> list[str]:
+    """Validate every row in causes.jsonl, verdicts.jsonl and corrections/*.jsonl; return a list of problems."""
+    problems: list[str] = []
+    cause_ids: set[str] = set()
+    verdict_ids: set[str] = set()
+
+    def parse_file(path: Path) -> list[tuple[int, dict[str, Any]]]:
+        if not path.exists():
+            return []
+        rows: list[tuple[int, dict[str, Any]]] = []
+        for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not raw.strip():
+                continue
+            try:
+                row = json.loads(raw)
+            except json.JSONDecodeError as error:
+                problems.append(f"{path.name}:{n}: invalid JSON ({error.msg})")
+                continue
+            if not isinstance(row, dict):
+                problems.append(f"{path.name}:{n}: expected JSON object")
+                continue
+            rows.append((n, row))
+        return rows
+
+    for n, row in parse_file(root / "causes.jsonl"):
+        try:
+            c = Cause(**row)
+        except TypeError as error:
+            problems.append(f"causes.jsonl:{n}: {error}")
+            continue
+        if not c.id:
+            problems.append(f"causes.jsonl:{n}: empty id")
+        cause_ids.add(c.id)
+
+    for n, row in parse_file(root / "verdicts.jsonl"):
+        try:
+            v = Verdict(**row)
+        except TypeError as error:
+            problems.append(f"verdicts.jsonl:{n}: {error}")
+            continue
+        if v.verdict not in KINDS:
+            problems.append(f"verdicts.jsonl:{n}: verdict {v.verdict!r} not in {KINDS}")
+        try:
+            _check_scan_page(v.book, v.scan_page)
+        except ValueError as error:
+            problems.append(f"verdicts.jsonl:{n}: {error}")
+        verdict_ids.add(v.id)
+
+    corrections_dir = root / "corrections"
+    if corrections_dir.is_dir():
+        for path in sorted(corrections_dir.glob("*.jsonl")):
+            for n, row in parse_file(path):
+                try:
+                    c = _correction(row)
+                except (KeyError, TypeError) as error:
+                    problems.append(f"corrections/{path.name}:{n}: {error}")
+                    continue
+                if c.kind not in KINDS:
+                    problems.append(f"corrections/{path.name}:{n}: kind {c.kind!r} not in {KINDS}")
+                if not c.lines:
+                    problems.append(f"corrections/{path.name}:{n}: empty lines")
+                if c.cause and c.cause not in cause_ids:
+                    problems.append(f"corrections/{path.name}:{n}: unknown cause {c.cause!r}")
+                if c.finding and c.finding not in verdict_ids:
+                    problems.append(f"corrections/{path.name}:{n}: unknown finding {c.finding!r}")
+                try:
+                    _check_scan_page(c.book, c.page)
+                except ValueError as error:
+                    problems.append(f"corrections/{path.name}:{n}: {error}")
+    return problems
+
+
 def changed_lines(before: str, after: str) -> list[Line]:
     """The lines a fix changed on one cleaned page, each whole. Raises ValueError when the line count changed."""
     a, b = before.split("\n"), after.split("\n")

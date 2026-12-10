@@ -1109,7 +1109,7 @@ def render_figure_svg(spec: FigureSpec, mode: ThemeMode = "mono") -> str:
                     )
 
         marker_nodes: list[tuple[bool, str]] = []
-        for l_idx, ln in enumerate(panel.lines):
+        for ln in panel.lines:
             y_fn = map_y2 if ln.axis == "y2" else map_y1
             lcol = pal.series[ln.color_idx % len(pal.series)]
             style_key = _line_style(ln, panel, mode)

@@ -1,3 +1,5 @@
+import os
+import re
 import subprocess
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -5,6 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 AGENT_TIMEOUT = 3600
+NO_NESTED_ENV = "POLYTYPST_NO_NESTED_AGENTS"
+FATAL_LOG_PATTERNS = (
+    re.compile(r"No API key", re.IGNORECASE),
+    re.compile(r"\b(?:HTTP/?\d?(?:\.\d)?\s+|status\s+|error\s+)?429\b"),
+    re.compile(r"RESOURCE_EXHAUSTED"),
+    re.compile(r"User location is not supported", re.IGNORECASE),
+)
 
 type Runner = Callable[[str, str, str, Path], int]
 
@@ -15,13 +24,30 @@ class Job:
     log: Path
 
 
+def fatal_log_error(log: Path) -> str | None:
+    """The first fatal API/auth/quota line in `log`, or None."""
+    if not log.exists():
+        return None
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if any(pattern.search(line) for pattern in FATAL_LOG_PATTERNS):
+            return line.strip()
+    return None
+
+
 def omp(runbook: str, prompt: str, model: str, log: Path) -> int:
+    if os.environ.get(NO_NESTED_ENV):
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"refused: {NO_NESTED_ENV} is set; do not start nested omp agents\n", encoding="utf-8")
+        return 2
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w", encoding="utf-8") as out:
-        return subprocess.run(
+        code = subprocess.run(
             ["omp", "-p", "--no-session", "--model", model, f"@{runbook}", prompt],
             stdout=out, stderr=subprocess.STDOUT, timeout=AGENT_TIMEOUT, check=False,
         ).returncode
+    if code == 0 and fatal_log_error(log):
+        return 1
+    return code
 
 
 def run_agents(

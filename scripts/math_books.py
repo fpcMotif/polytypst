@@ -93,7 +93,9 @@ def check_book(key: str, book, name: str) -> dict:
     row["figures"] = dict(figure_counts(typ.read_text(encoding="utf-8"))) if typ.exists() else None
     if any(line.startswith("FAIL audit") for line in row.get("gate_fails", [])):
         row.setdefault("next", []).append(f"uv run polytypst audit {key} --hits")
-    resyncs = book.out_dir / f"{edition.spec.slug}-numbering-resyncs.txt"
+    resyncs = typ.with_name(f"{typ.stem}-numbering-resyncs.txt")
+    if not resyncs.exists():
+        resyncs = book.out_dir / f"{edition.spec.slug}-numbering-resyncs.txt"
     row["resyncs"] = len(resyncs.read_text(encoding="utf-8").splitlines()) if resyncs.exists() else None
     row["resyncs_file"] = str(resyncs) if resyncs.exists() else None
     return row
@@ -147,6 +149,7 @@ def main() -> int:
         rows = list(pool.map(lambda target: check_book(*target), targets))
     print(table(rows))
     if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0 if all(r.get("gate") == "PASS" for r in rows) else 1
 

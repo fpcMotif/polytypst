@@ -66,3 +66,4 @@ shitouji*.pdf
 # Output and assets live outside the repository ($POLYTYPST_OUTPUT, $POLYTYPST_ASSETS); fetch fonts with scripts/fetch_fonts.sh
 scratch/
 fonts/
+native/target/
