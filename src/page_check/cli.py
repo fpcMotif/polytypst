@@ -35,8 +35,7 @@ def _checks(names: list[str]) -> list[PageCheck]:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="polytypst page-check",
-        description="Check a book's transcripts page by page against its scan, then triage and verify the issues. "
-        "docs/page-check.md, docs/page-check-review.md and docs/render-check.md are the runbooks.",
+        description="Check a book's transcripts page by page against its scan, then triage and verify the issues.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (

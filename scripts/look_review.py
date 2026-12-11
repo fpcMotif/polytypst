@@ -18,10 +18,10 @@ Pages: a page number means one of three things, and they differ in every book.
   printed page  the folio printed on the paper; no command takes it, so turn it into the others with find
 To place a text, run find; to see a verdict's page, run crop --scan SCAN_PAGE:full.
 
---sample reviews three groups (front, middle, back) in output/look_review/BOOK/sample/, so the causes
+--sample reviews three groups (front, middle, back) in $POLYTYPST_OUTPUT/look_review/BOOK/sample/, so the causes
 that repeat through a book are found before every page is checked. Without it, files go to
-output/look_review/BOOK/. The session runbook is docs/prompts/look-review.md, and the agent brief
-template is docs/prompts/look-review-group.md.
+$POLYTYPST_OUTPUT/look_review/BOOK/. The group brief template and bar rules live in `src/look_review.py`
+and `src/publisher_bar.py`.
 """
 
 import argparse
@@ -41,23 +41,27 @@ from polytypst.checker import AuditSpec
 from polytypst.corrections import causes
 from polytypst.evidence import zoom
 from polytypst.look_review import (
+    GROUP_BRIEF_TEMPLATE,
     PAGES_FILE,
     append_findings,
     brief,
     close_workspace,
     crop,
+    default_bar_rows,
     find_text,
+    format_report,
     group_problems,
     group_ranges,
     missing_inputs,
     open_workspace,
     pair_sheets,
-    pass_rules,
     prepare,
     read_groups,
     read_pages,
+    sample_gate_problems,
     sample_ranges,
     spot_check,
+    spot_check_problems,
     stock,
     text_page_map,
     unaudited_pages,
@@ -70,9 +74,7 @@ from polytypst.review import read_findings, render_checklist
 
 REVIEW_ROOT = OUTPUT / "look_review"
 FINDINGS = OUTPUT / "review_findings.jsonl"
-BRIEF = REPO / "docs" / "prompts" / "look-review-group.md"
 DPI = 110
-BAR = (REPO / "docs" / "prompts" / "math-book-check.md", REPO / "docs" / "publisher-bar.md")
 SKILL = REPO / ".agent" / "skills" / "antigravity-look-review"
 
 
@@ -111,6 +113,14 @@ def _stored_transcripts(book) -> Path | None:
 def _prepare(args: argparse.Namespace) -> int:
     book, edition, scan = _edition(args.book)
     review = _review(args)
+    if not args.sample and not args.force and (gate_issues := sample_gate_problems(REVIEW_ROOT / args.book / "sample")):
+        sys.exit("; ".join(gate_issues) + " (or pass --force)")
+    stale = edition.rebuilt.stat().st_mtime < newest_input(args.book)
+    if stale and not args.allow_stale:
+        sys.exit(
+            f"{edition.rebuilt} is older than src/compiler or books/{args.book}; "
+            f"rebuild first (`polytypst build {args.book}`) or pass --allow-stale"
+        )
     if edition.parity:
         scan_map, mapped_by = edition.parity.page_map(), "the edition's page map"
     else:
@@ -130,7 +140,6 @@ def _prepare(args: argparse.Namespace) -> int:
     )
     entries = prepare(edition.rebuilt, scan, scan_map, review, ranges, args.dpi, audit)
     stock(review, REPO, args.book, _stored_transcripts(book), args.sample)
-    stale = edition.rebuilt.stat().st_mtime < newest_input(args.book)
     over = [e.page for e in entries if e.overflow_pt > 3]
     unpaired = [e.page for e in entries if not e.scan_pages]
     rules = Counter(rule for e in entries for rule in e.checker)
@@ -174,15 +183,18 @@ def _status(args: argparse.Namespace) -> int:
 
 
 def _facts(book, review: Path) -> list[str]:
-    """What the checking agent would otherwise search for: the transcript folder, the statement style
+    """What the checking agent would otherwise search for: the transcript folder, the effective statement style
     and the known cause ids."""
     lines = [
         f"- The transcript of scan page N is `{review}/transcript/p_NNN.md`. A scan page with no file there has no transcript."
     ]
-    if book.spec.statement_style:
-        lines.append(
-            f"- `book.toml` sets theorem-like statements {book.spec.statement_style}. Another style is a defect only when the scan differs."
-        )
+    style = book.spec.statement_style or (
+        "upright" if book.spec.lang.split("_")[0] in ("zh", "ja") else "italic"
+    )
+    source = "`book.toml`" if book.spec.statement_style else f"default for `{book.spec.lang}`"
+    lines.append(
+        f"- Theorem-like statements set {style} ({source}). Another style is a defect only when the scan differs."
+    )
     if known := causes("code"):
         lines.append(
             "- When a defect matches a known cause, add `cause_id` with its id, and write one finding for the whole group that lists the pages:"
@@ -209,7 +221,7 @@ def _brief(args: argparse.Namespace) -> int:
         )
     print(
         brief(
-            BRIEF.read_text(encoding="utf-8"),
+            GROUP_BRIEF_TEMPLATE,
             review.resolve(),
             args.book,
             args.group,
@@ -217,7 +229,7 @@ def _brief(args: argparse.Namespace) -> int:
             last,
             pages,
             _facts(book, review.resolve()),
-            [r for doc in BAR for r in pass_rules(doc.read_text(encoding="utf-8"))],
+            default_bar_rows(),
         )
     )
     return 0
@@ -284,6 +296,11 @@ def _spot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    print(format_report(_review(args), args.book))
+    return 0
+
+
 def _merge(args: argparse.Namespace) -> int:
     review = _review(args)
     _restock(args, review)
@@ -292,6 +309,9 @@ def _merge(args: argparse.Namespace) -> int:
         print(
             f"{len(missing)} pages have no audit line: {', '.join(map(str, missing[:30]))}; rerun those groups"
         )
+        return 1
+    if not args.skip_spot and (spot_errs := spot_check_problems(review)):
+        print("\n".join(spot_errs) + "\n(pass --skip-spot to merge without a passing spot check)")
         return 1
     try:
         result = append_findings(review, args.book, FINDINGS)
@@ -310,7 +330,7 @@ def _merge(args: argparse.Namespace) -> int:
 
 
 def _workspace(args: argparse.Namespace) -> int:
-    open_workspace(REVIEW_ROOT, REPO, SKILL)
+    open_workspace(REVIEW_ROOT, REPO, SKILL if SKILL.is_dir() else None)
     print(f"workspace: {REVIEW_ROOT}; open the orchestrator there, run `{REVIEW_ROOT / 'lr'} clean` when every review is merged")
     return 0
 
@@ -327,7 +347,7 @@ def main() -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, (run, text) in {
-        "workspace": (_workspace, "make the look_review folder the orchestrator's workspace, with lr and the skill"),
+        "workspace": (_workspace, "make the look_review folder the orchestrator's workspace, with lr"),
         "clean": (_clean, "remove the workspace's lr and skill copy, and keep the reviews"),
     }.items():
         sub.add_parser(name, help=text).set_defaults(run=run)
@@ -343,6 +363,7 @@ def main() -> int:
         "find": (_find, "list the rebuilt pages and scan transcripts that hold a text, with their paired pages"),
         "zoom": (_zoom, "box a span on a scan page with a magnified inset, as polytypst evidence zoom does"),
         "spot": (_spot, "pick and render 3 grave findings and 2 passed pages to judge"),
+        "report": (_report, "print a deterministic summary of severities, causes, checker hits and spot check"),
         "merge": (_merge, "number the findings and append them"),
     }
     for name, (run, text) in commands.items():
@@ -372,6 +393,10 @@ def main() -> int:
         if name == "prepare":
             p.add_argument("--size", type=int, default=10)
             p.add_argument("--dpi", type=int, default=DPI)
+            p.add_argument("--force", action="store_true", help="skip the sample-first / clean-sample gate")
+            p.add_argument("--allow-stale", action="store_true", help="prepare even if rebuilt PDF is older than inputs")
+        if name == "merge":
+            p.add_argument("--skip-spot", action="store_true", help="merge without requiring a passing spot_check.jsonl")
         p.add_argument(
             "--sample",
             action="store_true",

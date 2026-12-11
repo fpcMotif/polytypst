@@ -37,7 +37,20 @@ filterwarnings = [
 ]
 
 [tool.ruff.lint]
-extend-select = ["TID251"]
+extend-select = [
+    "TID251",
+    "ERA001",
+    "PERF403",
+    "RET505",
+    "RET506",
+    "RET507",
+    "RET508",
+    "PLR5501",
+    "SIM110",
+    "ARG003",
+    "ARG004",
+    "B007",
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["polytypst"]

@@ -17,7 +17,7 @@ local linters = new Mapping {
         depends = List("rustfmt")
     }
     ["pytest"] {
-        glob = List("*.py", "*.pkl", "quality/baseline.json", "native/**/*.rs")
+        glob = List("*.py", "*.pkl", "quality/baseline.json", "quality/**/*.jsonl", "native/**/*.rs")
         check = "uv run pytest -q -m '' --deselect tests/test_ocr_robustness.py::TestOCREngineMachine::runTest"
         depends = List("ruff")
     }

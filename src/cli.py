@@ -4,11 +4,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from .books_cli import build_dir_option
-from .books_cli import parse_pages as page_set
+from .cli_args import build_dir_option
+from .cli_args import parse_pages as page_set
 from .compiler.presets import DOMAIN_PROFILES
 from .ocr.backend import DEFAULT_BACKEND, KINDS, Backend, backend_argument
-from .ocr.transcripts import ROUNDS
 from .paths import set_build_root
 
 BOOK_COMMANDS = """\
@@ -59,6 +58,8 @@ def main() -> None:
         from .page_check.cli import main as page_check_main
 
         sys.exit(page_check_main(sys.argv[2:]))
+    from .ocr.transcripts import ROUNDS
+
     parser = argparse.ArgumentParser(
         description="polytypst: Universal tool to turn complex PDFs into beautiful Typst, LaTeX, and EPUB.",
         epilog=BOOK_COMMANDS,

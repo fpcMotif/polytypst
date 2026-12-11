@@ -89,7 +89,7 @@ def main(key: str, sample_pages: list[int]) -> None:
     mean_cov = sum(coverages) / len(coverages) if coverages else 0.0
     print(f"Mean page-by-page word coverage: {mean_cov * 100:.2f}%")
     print(f"Pages with coverage < 80%: {len(discrepancies)}")
-    for pno, cov, reason in discrepancies:
+    for pno, _cov, reason in discrepancies:
         print(f"  Page {pno:03d}: {reason}")
         
     sample_pages = sample_pages or sorted({1 + round(i * (total_scan_pages - 1) / 14) for i in range(15)})

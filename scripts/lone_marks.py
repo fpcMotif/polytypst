@@ -1,10 +1,10 @@
 """List PDF lines whose only text is footnote marks, with the line above each.
 
-Usage: uv run python scripts/lone_marks.py output/3_国际经济环境的变化与日本经济/3.pdf
+Usage: uv run python scripts/lone_marks.py "$POLYTYPST_OUTPUT/3_国际经济环境的变化与日本经济/3.pdf"
 
 A lone ① usually follows a heading or a chapter title: the scan put the note call on the
 title line, and the compiler set the title itself and left the call behind. A finished
-edition prints nothing. Fix each line as `docs/scanned-books.md` "Notes" says.
+edition prints nothing. Move each detached call back onto its owning title or body line.
 """
 
 import argparse

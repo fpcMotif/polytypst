@@ -31,7 +31,10 @@ NO_AUTO_VERDICT = {"sum", "table_shape"}
 ZOOM_PAD = 0.02
 ZOOM_DPI = 300
 PAGE_DPI = 150
-RUNBOOK = "docs/page-verify.md"
+RUNBOOK = (
+    "Verify each queued issue against its scan strip and write one JSONL row per item with "
+    f"verdict in ({', '.join((*VERDICTS, 'unsure'))}) plus non-empty detail for scan_typo/code/unsure."
+)
 MODEL = "claude-sonnet-5-5"
 
 
@@ -100,6 +103,40 @@ def triage(check: PageCheck) -> tuple[int, int]:
     return len(settled), len(queue)
 
 
+def verdict_problems(row: object) -> list[str]:
+    """Schema problems for one verifier output JSONL row; empty when valid."""
+    if not isinstance(row, dict):
+        return ["expected JSON object"]
+    problems: list[str] = []
+    verdict = row.get("verdict")
+    allowed = set(VERDICTS) | {"unsure"}
+    if verdict not in allowed:
+        problems.append(f"verdict {verdict!r} not in {sorted(allowed)}")
+    if verdict in ("scan_typo", "unsure") and not str(row.get("detail", "")).strip():
+        problems.append(f"verdict {verdict!r} requires non-empty 'detail'")
+    return problems
+
+
+def verify_runbook() -> str:
+    """Generate the verifier agent prompt directly from typed KINDS and VERDICTS so enums cannot drift."""
+    from .results import KINDS
+
+    kinds = ", ".join(sorted(KINDS))
+    verdicts = ", ".join(sorted(set(VERDICTS) | {"unsure"}))
+    return (
+        "Verify each queued page-check issue against its 300 dpi `zoom` image (fallback: `page_image`).\n"
+        "The scan image is the sole witness. Write one JSONL line per input item to OUT, copying "
+        "`page`, `kind`, `transcript`, `scan` verbatim.\n"
+        f"- Valid `kind` values ({len(KINDS)}): {kinds}\n"
+        f"- Valid `verdict` values: {verdicts}\n"
+        "- `real`: scan differs from transcript and fix is needed.\n"
+        "- `scan_typo`: scan itself prints the typo; `detail` MUST explain what was meant.\n"
+        "- `false_positive`: transcript matches scan, or only width/spacing differs, or scan typo is already fixed.\n"
+        "- `sum`: arithmetic total printed as-is on scan.\n"
+        "- `unsure`: image unreadable or line not found; `detail` MUST state why.\n"
+    )
+
+
 def verify(check: PageCheck, size: int, jobs: int, model: str, runner: Runner = omp) -> Iterator[str]:
     """Start one agent for each batch of queued issues, then add their verdicts to verdicts.jsonl. A batch whose
     output exists is not run again, so a rerun only starts the batches that failed."""
@@ -126,15 +163,20 @@ def verify(check: PageCheck, size: int, jobs: int, model: str, runner: Runner = 
         yield report
     queued = {issue_key(q): q for q in queue}
     added: list[Verdict] = []
+    rejected = 0
     for _, out in batches:
         for v in read_jsonl(out):
             key = issue_key(v)
-            if key in queued and key not in done and v.get("verdict") in VERDICTS:
-                done.add(key)
-                q = queued[key]
-                kept = {k: q[k] for k in ("page", "line", "kind", "transcript", "scan") if k in q}
-                added.append(cast(Verdict, kept | {"verdict": v["verdict"], "detail": v.get("detail", ""), "by": model}))
+            if key not in queued or key in done or v.get("verdict") not in VERDICTS or verdict_problems(v):
+                rejected += 1
+                continue
+            done.add(key)
+            q = queued[key]
+            kept = {k: q[k] for k in ("page", "line", "kind", "transcript", "scan") if k in q}
+            added.append(cast(Verdict, kept | {"verdict": v["verdict"], "detail": v.get("detail", ""), "by": model}))
     results.add_verdicts(added)
+    if rejected:
+        yield f"{rejected} invalid or unmatched verdict lines skipped"
     yield f"{len(added)} verdicts added"
 
 
@@ -252,7 +294,7 @@ def progress(check: PageCheck) -> Progress:
     elif unverified:
         steps.append(f"polytypst page-check verify {check.key}")
     if by["real"] or by["scan_typo"]:
-        steps.append("fix the real and scan_typo verdicts: docs/page-check-review.md, Step 4")
+        steps.append(f"fix the real and scan_typo verdicts, then record with: polytypst corrections record {check.key} PAGE")
     return Progress(len(t.checked & t.pages), len(t.pages), len(claims) - len(lint_hits), len(unverified), steps)
 
 

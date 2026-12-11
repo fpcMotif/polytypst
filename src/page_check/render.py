@@ -1,5 +1,7 @@
+import json
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pymupdf
@@ -18,9 +20,65 @@ ENGLISH_SENTENCE = re.compile(
     r"^\S+\s+\S+\s+(shows?|lists?|gives?|is|are|was|presents?|summari[sz]es?|illustrates?|compares?|contains?|reports?|displays?|depicts?)\b"
 )
 DPI = 110
-RUNBOOK = "docs/render-check.md"
+GRADES = ("A", "B", "C")
+RUNBOOK = (
+    "Grade each rebuilt figure/table crop against its scan crop and write one JSONL row per label: "
+    f'{{"book": "<key>", "label": "<label>", "grade": "{"|".join(GRADES)}", "content": [...], "presentation": [...]}}.'
+)
 MODEL = "gemini-3.8-flash"
 RENDER_CHECK = OUTPUT / "render_check"
+
+
+@dataclass(frozen=True)
+class RenderGrade:
+    book: str
+    label: str
+    grade: str
+    content: tuple[str, ...] = ()
+    presentation: tuple[str, ...] = ()
+
+
+def render_grade_problems(row: object, expected_book: str | None = None) -> list[str]:
+    """Schema problems for one render-check JSONL row; empty when valid."""
+    if not isinstance(row, dict):
+        return ["expected JSON object"]
+    problems: list[str] = []
+    if not isinstance(row.get("book"), str) or not row["book"]:
+        problems.append("missing non-empty 'book'")
+    elif expected_book and row["book"] != expected_book:
+        problems.append(f"book {row['book']!r} != {expected_book!r}")
+    if not isinstance(row.get("label"), str) or not row["label"]:
+        problems.append("missing non-empty 'label'")
+    if row.get("grade") not in GRADES:
+        problems.append(f"grade {row.get('grade')!r} is not one of {', '.join(GRADES)}")
+    for field_name in ("content", "presentation"):
+        val = row.get(field_name)
+        if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+            problems.append(f"{field_name!r} must be a list of strings")
+    return problems
+
+
+def validate_render_grades(path: Path, expected_book: str, expected_labels: list[str]) -> list[str]:
+    """Validate every line of a render-check output JSONL and ensure all expected labels are graded."""
+    if not path.exists():
+        return [f"{path.name} is missing"]
+    problems: list[str] = []
+    seen: set[str] = set()
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not raw.strip():
+            continue
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError as error:
+            problems.append(f"{path.name}:{n}: invalid JSON ({error.msg})")
+            continue
+        if errs := render_grade_problems(row, expected_book):
+            problems.append(f"{path.name}:{n}: {'; '.join(errs)}")
+            continue
+        seen.add(row["label"])
+    if missing := [label for label in expected_labels if label not in seen]:
+        problems.append(f"{path.name}: missing labels {', '.join(missing)}")
+    return problems
 
 
 def caption_label(text: str) -> str | None:

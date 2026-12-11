@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from dataclasses import replace
 
@@ -382,8 +383,9 @@ def test_a_latex_figure_caption_prints_its_source_number(tmp_path):
         f"{LATEX_RULES}\\begin{{document}}{body}\\end{{document}}",
         encoding="utf-8",
     )
-    for _pass in range(2):
-        _ = subprocess.run(["xelatex", "-interaction=nonstopmode", "f.tex"], check=False, cwd=tmp_path, capture_output=True)
+    if not shutil.which("tectonic"):
+        pytest.skip("tectonic is not installed")
+    _ = subprocess.run(["tectonic", "-X", "compile", "f.tex"], check=False, cwd=tmp_path, capture_output=True)
     text = "".join(page.get_text() for page in pymupdf.open(tmp_path / "f.pdf"))
     text = text.replace(" ", "").replace(" ", "")
     assert "图8-84变量VAR模型" in text

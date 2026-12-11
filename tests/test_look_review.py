@@ -11,6 +11,7 @@ from PIL import Image
 
 from polytypst.compare_sheet import SHEET_LIMIT, Panel
 from polytypst.look_review import (
+    GROUP_BRIEF_TEMPLATE,
     GroupResult,
     PageEntry,
     TextHit,
@@ -18,6 +19,7 @@ from polytypst.look_review import (
     brief,
     close_workspace,
     crop,
+    default_bar_rows,
     find_text,
     group_problems,
     group_ranges,
@@ -223,9 +225,8 @@ def test_spot_check_picks_grave_findings_and_passed_pages_and_renders_them(
 def test_brief_names_only_look_review_verbs_and_every_finding_field(
     tmp_path: Path,
 ) -> None:
-    template = (REPO / "docs" / "prompts" / "look-review-group.md").read_text(encoding="utf-8")
     pages = [PageEntry(p, [p + 4], f"png/r_{p:03d}.png", [f"png/s_{p + 4:03d}.png"], 0.0, "") for p in (1, 2)]
-    text = brief(template, tmp_path, "weil", 1, 1, 2, pages, ["- fact"], _bar())
+    text = brief(GROUP_BRIEF_TEMPLATE, tmp_path, "weil", 1, 1, 2, pages, ["- fact"], _bar())
     assert all(p.startswith(str(tmp_path)) for p in re.findall(r"(?<![\w.])/(?:Users|private|var|tmp)/[^\s`]*", text))
     assert "src/" not in text
     assert "scripts/" not in text
@@ -394,17 +395,15 @@ def test_find_text_names_rebuilt_pages_with_their_scan_pages_and_matching_transc
 
 
 def test_brief_lists_one_pair_sheet_per_page(tmp_path: Path) -> None:
-    template = (REPO / "docs" / "prompts" / "look-review-group.md").read_text(encoding="utf-8")
     pages = [PageEntry(1, [5], "png/r_001.png", ["png/s_005.png"], 0.0, "", [], "png/pair_001.png")]
-    text = brief(template, tmp_path, "weil", 1, 1, 1, pages, [], [])
+    text = brief(GROUP_BRIEF_TEMPLATE, tmp_path, "weil", 1, 1, 1, pages, [], [])
     assert "png/pair_001.png" in text
     assert "png/r_001.png" not in text
 
 
 def test_brief_names_no_single_page_pngs_beside_its_pair_sheet_wording(tmp_path: Path) -> None:
-    template = (REPO / "docs" / "prompts" / "look-review-group.md").read_text(encoding="utf-8")
     older = [PageEntry(1, [5], "png/r_001.png", ["png/s_005.png"], 0.0, "")]
-    text = brief(template, tmp_path, "weil", 1, 1, 1, older, [], [])
+    text = brief(GROUP_BRIEF_TEMPLATE, tmp_path, "weil", 1, 1, 1, older, [], [])
     assert "Open each page's pair sheet" in text
     assert "png/r_001.png" not in text
     assert "png/s_005.png" not in text
@@ -441,10 +440,7 @@ def test_missing_inputs_names_what_an_older_prepare_left_out_of_the_review(tmp_p
 
 
 def _bar() -> list[str]:
-    docs = REPO / "docs"
-    return pass_rules((docs / "prompts" / "math-book-check.md").read_text(encoding="utf-8")) + pass_rules(
-        (docs / "publisher-bar.md").read_text(encoding="utf-8")
-    )
+    return default_bar_rows()
 
 
 def test_pass_rules_keeps_only_the_item_and_pass_columns_of_the_bar_tables() -> None:
@@ -453,6 +449,8 @@ def test_pass_rules_keeps_only_the_item_and_pass_columns_of_the_bar_tables() -> 
     assert any(r.startswith("| Index layout |") for r in rows)
     assert all(r.count(" | ") == 1 for r in rows)
     assert not any("scripts/" in r or "src/" in r or "https://" in r for r in rows)
+    sample_md = "| Item | PASS when | Ref | Src |\n|---|---|---|---|\n| Foo | Bar | Baz | https://x |\n"
+    assert pass_rules(sample_md) == ["| Foo | Bar |"]
 
 
 def test_group_problems_is_empty_only_when_both_files_are_valid_and_every_page_is_audited(

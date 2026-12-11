@@ -27,6 +27,8 @@ from .results import KINDS, Results, Tally
 RESULTS = OUTPUT / "page_check"
 LEGACY = Path("quality/page_check_legacy.json")
 KEPT_CHAR = re.compile(r"[一-鿿A-Za-z0-9.%]")
+_SQUASH_SPACE = re.compile(r"\s+(?=[^\x00-\x7f])|(?<=[^\x00-\x7f])\s+")
+_TABLE_NOTE = re.compile(r"\btable\s+\d+", re.IGNORECASE)
 BAND_PAD = 0.02
 STRIP_PAD = 0.008
 
@@ -36,6 +38,10 @@ type Table = list[list[str]]
 
 def norm(text: str) -> str:
     return "".join(KEPT_CHAR.findall(unicodedata.normalize("NFKC", text)))
+
+
+def _squash(text: str) -> str:
+    return _SQUASH_SPACE.sub("", unicodedata.normalize("NFKC", text))
 
 
 def top(line: OcrLine) -> float:
@@ -284,6 +290,33 @@ class PageCheck:
             path.write_text("\n".join(parts) + "\n", encoding="utf-8")
             yield f"p{page}: receipt {self.receipt(page) or 'none'}, {len(suspects)} suspects, {len(self.tables(page))} tables -> {path}"
 
+    def _validate_issue(self, page: int, issue: dict) -> None:
+        kind = issue.get("kind")
+        if kind not in KINDS:
+            raise BookStateError(f"unknown kind {kind!r}; use one of {sorted(KINDS)}")
+        transcript = str(issue.get("transcript", ""))
+        scan = str(issue.get("scan", ""))
+        note = str(issue.get("note", ""))
+        if kind in {"word", "number", "mark", "missing_text", "extra_text", "scan_typo", "table_cell"} and (
+            len(transcript) > 40 or len(scan) > 40
+        ):
+            raise BookStateError(f"{kind}: transcript and scan snippets must be <= 40 chars")
+        if kind == "missing_text":
+            if transcript or not scan:
+                raise BookStateError("missing_text requires empty transcript and non-empty scan")
+            if self.has(page) and (needle := norm(scan)) and needle in norm(self.transcript(page)):
+                raise BookStateError(f"missing_text {scan!r} is already present in p_{page:03d}.md")
+        elif kind == "extra_text" and (scan or not transcript):
+            raise BookStateError("extra_text requires non-empty transcript and empty scan")
+        elif kind == "scan_typo" and (transcript != scan or not note.startswith("meant: ")):
+            raise BookStateError("scan_typo requires transcript == scan and note starting with 'meant: '")
+        elif kind in {"table_cell", "table_shape"} and not _TABLE_NOTE.search(note):
+            raise BookStateError(f"{kind} requires note naming 'table N'")
+        elif kind == "sum" and "scan prints this" not in note.lower():
+            raise BookStateError("sum requires note 'scan prints this'")
+        if kind not in {"sum", "table_shape"} and transcript != scan and _squash(transcript) == _squash(scan):
+            raise BookStateError(f"{kind}: width/spacing-only diff ({transcript!r} vs {scan!r}) is a false positive")
+
     def record(self, out: Path, page: int, receipt: str, issues: list[dict]) -> None:
         """Set the line of page PAGE in the result file OUT, when RECEIPT is the one `text` prints for the page now."""
         if out.resolve().parent != self.results.folder.resolve() or not out.match("p*.jsonl"):
@@ -292,6 +325,8 @@ class PageCheck:
             raise BookStateError(f"receipt {receipt} is not page {page}'s; copy it from `page-check text {self.key} {page}`")
         if unknown := sorted({i["kind"] for i in issues} - KINDS):
             raise BookStateError(f"unknown kind {unknown}; use one of {sorted(KINDS)}")
+        for item in issues:
+            self._validate_issue(page, item)
         kept = [line for line in (out.read_text(encoding="utf-8").splitlines() if out.exists() else []) if _line_page(line) != page]
         record = {"book": self.key, "page": page, "receipt": receipt, "issues": issues}
         out.write_text("".join(f"{line}\n" for line in (*kept, json.dumps(record, ensure_ascii=False))), encoding="utf-8")
