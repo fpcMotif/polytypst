@@ -147,3 +147,35 @@ def broken_markdown_links(root: Path = REPO, paths: list[Path] | None = None) ->
                 if not resolved.exists():
                     hits.append(f"{rel}:{n}: broken link {target!r}")
     return sorted(hits)
+
+
+DOC_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_/-])(?:docs/[A-Za-z0-9_./-]+\.md|\.(?:claude|agents|agent)/skills/[A-Za-z0-9_./-]+)"
+)
+NEG_TYPST_COUNTER_RE = re.compile(r"counter\([^)]+\)\.update\(-\d+\)")
+
+
+def dangling_doc_references(root: Path = REPO, folders: tuple[str, ...] = ("src", "scripts")) -> list[str]:
+    """References to deleted docs/*.md or .claude/.agents/.agent skills paths in source/scripts/markdown."""
+    hits: list[str] = []
+    targets: list[Path] = [p for p in sorted(root.glob("*.md")) if p.is_file()]
+    for folder in folders:
+        base = root / folder
+        if base.is_dir():
+            targets.extend(sorted(base.rglob("*.py")))
+    for path in targets:
+        rel = path.relative_to(root).as_posix()
+        if rel == "src/repo_lint.py":
+            continue
+        for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for match in DOC_PATH_RE.finditer(line):
+                ref = match.group(0).rstrip("/")
+                if not (root / ref).exists():
+                    hits.append(f"{rel}:{n}: dangling doc/skill path {ref!r}")
+    return sorted(hits)
+
+
+def negative_typst_counter_updates(typst_source: str) -> list[str]:
+    """Negative Typst counter updates (e.g. `counter(math.equation).update(-1)`), which fail in Typst."""
+    return [m.group(0) for m in NEG_TYPST_COUNTER_RE.finditer(typst_source)]
+

@@ -9,8 +9,8 @@ that empty cell in row 2, so 第 2 类兼业农户 spans three columns and every
 moves. A first data row with blank cells, such as "| 1990 | 1.03 |  |  |", shifts the same
 way. The script reads each page as the compiler does (transcript store, then the book's
 cleaner and `page_fixups`), so a table already fixed prints nothing. Each line printed is a
-page, the table's first row, and the row-2 cells that widen. Fix them as
-`docs/scanned-books.md` "Tables" says. Loads only `books/KEY/`, like `one_book.py`.
+page, the table's first row, and the row-2 cells that widen. Fix them in the transcript or
+the book's `page_fixups`. Loads only `books/KEY/`, like `one_book.py`.
 """
 
 import argparse

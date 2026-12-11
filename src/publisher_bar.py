@@ -1,6 +1,5 @@
 """Typed publisher bar rules for rebuilt books.
 
-Replaces runtime scraping of `docs/prompts/math-book-check.md` and `docs/publisher-bar.md`.
 Rule 0: the book's own scan wins; where two rows differ, the first row wins.
 """
 

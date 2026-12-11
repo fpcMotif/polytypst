@@ -382,16 +382,16 @@ class TypstWriter:
         return f"#counter(heading).update((..c) => (c.pos().at(0, default: 0), {', '.join(map(str, nums))}))\n"
 
     def set_article(self, n: int) -> str:
-        return f"#source-article.update({n})\n"
+        return f"#source-article.update({max(0, n)})\n"
 
     def set_roman(self, n: int) -> str:
-        return f"#source-roman.update({n})\n"
+        return f"#source-roman.update({max(0, n)})\n"
 
     def set_equation(self, n: int) -> str:
-        return f"#counter(math.equation).update({n})\n"
+        return f"#counter(math.equation).update({max(0, n)})\n"
 
     def chapter_heading(self, number: int, title: str, label: str) -> str:
-        return f'#counter(heading).update(({number - 1},))\n#heading(level: 1, numbering: "1")[{title}] <{label}>'
+        return f'#counter(heading).update(({max(0, number - 1)},))\n#heading(level: 1, numbering: "1")[{title}] <{label}>'
 
     def section(self, title: str, label: str | None = None) -> str:
         lbl = f" <{label}>" if label else ""

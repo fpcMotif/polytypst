@@ -18,10 +18,10 @@ Pages: a page number means one of three things, and they differ in every book.
   printed page  the folio printed on the paper; no command takes it, so turn it into the others with find
 To place a text, run find; to see a verdict's page, run crop --scan SCAN_PAGE:full.
 
---sample reviews three groups (front, middle, back) in output/look_review/BOOK/sample/, so the causes
+--sample reviews three groups (front, middle, back) in $POLYTYPST_OUTPUT/look_review/BOOK/sample/, so the causes
 that repeat through a book are found before every page is checked. Without it, files go to
-output/look_review/BOOK/. The session runbook is docs/prompts/look-review.md, and the agent brief
-template is docs/prompts/look-review-group.md.
+$POLYTYPST_OUTPUT/look_review/BOOK/. The group brief template and bar rules live in `src/look_review.py`
+and `src/publisher_bar.py`.
 """
 
 import argparse

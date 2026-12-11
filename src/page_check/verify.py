@@ -31,7 +31,10 @@ NO_AUTO_VERDICT = {"sum", "table_shape"}
 ZOOM_PAD = 0.02
 ZOOM_DPI = 300
 PAGE_DPI = 150
-RUNBOOK = "docs/page-verify.md"
+RUNBOOK = (
+    "Verify each queued issue against its scan strip and write one JSONL row per item with "
+    f"verdict in ({', '.join((*VERDICTS, 'unsure'))}) plus non-empty detail for scan_typo/code/unsure."
+)
 MODEL = "claude-sonnet-5-5"
 
 
@@ -291,7 +294,7 @@ def progress(check: PageCheck) -> Progress:
     elif unverified:
         steps.append(f"polytypst page-check verify {check.key}")
     if by["real"] or by["scan_typo"]:
-        steps.append("fix the real and scan_typo verdicts: docs/page-check-review.md, Step 4")
+        steps.append(f"fix the real and scan_typo verdicts, then record with: polytypst corrections record {check.key} PAGE")
     return Progress(len(t.checked & t.pages), len(t.pages), len(claims) - len(lint_hits), len(unverified), steps)
 
 

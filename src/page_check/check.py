@@ -3,7 +3,11 @@ from collections.abc import Iterator, Sequence
 from . import PageCheck
 from .agents import Job, Runner, omp, run_agents
 
-RUNBOOK = "docs/page-check.md"
+RUNBOOK = (
+    "Check every page in FIRST..LAST for BOOK against its rendered scan PNG using "
+    "`polytypst page-check batch|text|suspects|cells|tablediff` and record issues via "
+    "`polytypst page-check record` (transcript/scan <= 40 chars; skip width/spacing-only differences)."
+)
 MODEL = "gemini-3.8-flash"
 
 

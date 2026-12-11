@@ -40,9 +40,14 @@ def omp(runbook: str, prompt: str, model: str, log: Path) -> int:
         log.write_text(f"refused: {NO_NESTED_ENV} is set; do not start nested omp agents\n", encoding="utf-8")
         return 2
     log.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["omp", "-p", "--no-session", "--model", model]
+    if "\n" not in runbook and Path(runbook).is_file():
+        cmd.extend([f"@{runbook}", prompt])
+    else:
+        cmd.append(f"{runbook}\n\n{prompt}")
     with log.open("w", encoding="utf-8") as out:
         code = subprocess.run(
-            ["omp", "-p", "--no-session", "--model", model, f"@{runbook}", prompt],
+            cmd,
             stdout=out, stderr=subprocess.STDOUT, timeout=AGENT_TIMEOUT, check=False,
         ).returncode
     if code == 0 and fatal_log_error(log):

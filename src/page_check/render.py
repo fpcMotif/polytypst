@@ -20,10 +20,13 @@ ENGLISH_SENTENCE = re.compile(
     r"^\S+\s+\S+\s+(shows?|lists?|gives?|is|are|was|presents?|summari[sz]es?|illustrates?|compares?|contains?|reports?|displays?|depicts?)\b"
 )
 DPI = 110
-RUNBOOK = "docs/render-check.md"
+GRADES = ("A", "B", "C")
+RUNBOOK = (
+    "Grade each rebuilt figure/table crop against its scan crop and write one JSONL row per label: "
+    f'{{"book": "<key>", "label": "<label>", "grade": "{"|".join(GRADES)}", "content": [...], "presentation": [...]}}.'
+)
 MODEL = "gemini-3.8-flash"
 RENDER_CHECK = OUTPUT / "render_check"
-GRADES = ("A", "B", "C")
 
 
 @dataclass(frozen=True)
