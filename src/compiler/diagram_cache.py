@@ -4,8 +4,11 @@ the preamble, the snippet and the Typst version, and kept in `diagram_cache/` be
 
 import functools
 import hashlib
+import json
+import os
 import re
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +47,22 @@ def typst_version() -> str:
     return subprocess.run([*cmd, "--version"], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def _page_size(pdf: Path) -> tuple[float, float]:
+    sidecar = pdf.with_suffix(".json")
+    try:
+        width, height = json.loads(sidecar.read_text(encoding="utf-8"))
+        return float(width), float(height)
+    except (OSError, ValueError, TypeError):
+        pass
+    with pymupdf.open(pdf) as doc:
+        rect = doc[0].rect
+    size = (rect.width, rect.height)
+    partial = sidecar.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+    _ = partial.write_text(json.dumps(size), encoding="utf-8")
+    _ = partial.replace(sidecar)
+    return size
+
+
 def _render(out_dir: Path, preamble: str, snippet: str) -> CachedDiagram:
     source = (out_dir / snippet).read_text(encoding="utf-8")
     key = hashlib.sha256("\0".join((typst_version(), WRAPPER, str(PAD_PT), preamble, source)).encode()).hexdigest()[:24]
@@ -57,8 +76,7 @@ def _render(out_dir: Path, preamble: str, snippet: str) -> CachedDiagram:
             partial.replace(pdf)
         finally:
             wrapper.unlink(missing_ok=True)
-    page = pymupdf.open(pdf)[0].rect
-    return CachedDiagram(f"{CACHE_DIR}/{pdf.name}", page.width, page.height)
+    return CachedDiagram(f"{CACHE_DIR}/{pdf.name}", *_page_size(pdf))
 
 
 def with_cached_diagrams(typst: str, preamble: str, out_dir: Path) -> str:
