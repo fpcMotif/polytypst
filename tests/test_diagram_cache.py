@@ -76,6 +76,20 @@ def test_a_second_build_reuses_the_render_and_an_edit_renders_again(tmp_path: Pa
     assert len(list((out / CACHE_DIR).glob("*.pdf"))) == 2
 
 
+def test_a_warm_build_reads_the_page_size_without_opening_the_pdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _book(tmp_path)
+    first = with_cached_diagrams(BODY, PREAMBLE, out)
+    opened: list[object] = []
+    real_open = pymupdf.open
+    monkeypatch.setattr(pymupdf, "open", lambda *a, **k: opened.append(a) or real_open(*a, **k))
+    assert with_cached_diagrams(BODY, PREAMBLE, out) == first
+    assert opened == []
+    for sidecar in (out / CACHE_DIR).glob("*.json"):
+        sidecar.unlink()
+    assert with_cached_diagrams(BODY, PREAMBLE, out) == first
+    assert len(opened) == 1
+
+
 def test_typst_without_diagrams_is_left_as_it_is(tmp_path: Path) -> None:
     text = "Plain $x^2$ text.\n"
     assert with_cached_diagrams(text, PREAMBLE, tmp_path) == text
