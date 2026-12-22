@@ -55,11 +55,11 @@ run = "cd web && bunx varlock run -- bunx convex dev"
 
 [tasks.dev-web]
 description = "Preview the built Cloudflare application on port 8788"
-run = "cd web && bunx varlock run -- bunx wrangler dev --port 8788"
+run = "cd web && bunx varlock run -- bunx cf dev --port 8788"
 
 [tasks.deploy-prod]
 description = "Deploy Convex functions and Cloudflare Worker to production"
-run = "cd web && bunx varlock run -- bunx convex deploy --yes && bun run build && bunx wrangler deploy"
+run = "cd web && bunx varlock run -- bunx convex deploy --yes && bun run build && bunx cf deploy --prebuilt"
 
 [tasks.check-env]
 description = "Validate environment variables and scan for leaks with Varlock"
